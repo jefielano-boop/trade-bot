@@ -84,34 +84,65 @@ def signal(state, name, code, s):
         state[s] = {"last": side}
 
 
+def trendline(ax, values, kind, color, label, w=4):
+    pts = [i for i in range(w, len(values) - w)
+           if values[i] == (min if kind == "low" else max)(values[i - w:i + w + 1])]
+    if len(pts) < 2:
+        return
+    i, j = pts[-2], pts[-1]
+    slope = (values[j] - values[i]) / (j - i)
+    end = len(values) - 1
+    ax.plot([i, end], [values[i], values[i] + slope * (end - i)], color=color, lw=2, label=label)
+    ax.scatter([i, j], [values[i], values[j]], color=color, s=30, zorder=5)
+
+
 def report(name, code, s):
-    c = yf.Ticker(s).history(period="6mo")["Close"].dropna()
+    h = yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna()
+    c = h["Close"]
     diff = c.diff()
-    gain = diff.clip(lower=0).rolling(14).mean()
-    loss = -diff.clip(upper=0).rolling(14).mean()
+    gain = diff.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
+    loss = (-diff.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
     rsi = 100 * gain / (gain + loss)
     ema20, ema50 = c.ewm(span=20).mean(), c.ewm(span=50).mean()
-    low, high = c.tail(20).min(), c.tail(20).max()
+    n = min(90, len(h))
+    v = h.tail(n)
+    low, high = v["Low"].tail(20).min(), v["High"].tail(20).max()
     trend = {1: "صعودی 📈", -1: "نزولی 📉", 0: "خنثی ➖"}[ema_side(c)]
     text = (f"📊 {name}\nقیمت: {c.iloc[-1]:,.2f}\nروند روزانه: {trend}\n"
             f"RSI: {rsi.iloc[-1]:.0f}\nحمایت: {low:,.2f}\nمقاومت: {high:,.2f}")
-    fig, (a, b) = plt.subplots(2, 1, figsize=(8, 8), sharex=True,
-                               gridspec_kw={"height_ratios": [3, 1]})
-    a.plot(c, label="Price")
-    a.plot(ema20, label="EMA20")
-    a.plot(ema50, label="EMA50")
-    a.axhline(low, color="green", ls="--", label="Support")
-    a.axhline(high, color="red", ls="--", label="Resistance")
-    a.set_title(f"{code} daily")
-    a.legend()
-    b.plot(rsi, color="purple")
-    b.axhline(70, color="red", ls=":")
-    b.axhline(30, color="green", ls=":")
-    b.set_title("RSI 14")
-    fig.autofmt_xdate()
-    f = io.BytesIO()
-    fig.savefig(f, format="png", dpi=110)
-    plt.close(fig)
+    with plt.style.context("dark_background"):
+        fig, (a, b) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
+                                   gridspec_kw={"height_ratios": [3, 1]})
+        x = list(range(n))
+        colors = ["#26a69a" if cl >= op else "#ef5350" for op, cl in zip(v["Open"], v["Close"])]
+        a.vlines(x, v["Low"], v["High"], color=colors, lw=1)
+        a.bar(x, (v["Close"] - v["Open"]).abs(), bottom=v[["Open", "Close"]].min(axis=1),
+              color=colors, width=0.7)
+        a.plot(x, ema20.tail(n).values, color="#ffb300", lw=1.2, label="EMA20")
+        a.plot(x, ema50.tail(n).values, color="#42a5f5", lw=1.2, label="EMA50")
+        trendline(a, list(v["Low"]), "low", "#00e676", "Trend (lows)")
+        trendline(a, list(v["High"]), "high", "#ff4081", "Trend (highs)")
+        a.axhline(low, color="#00e676", ls="--", lw=0.8, label=f"Support {low:,.0f}")
+        a.axhline(high, color="#ff4081", ls="--", lw=0.8, label=f"Resistance {high:,.0f}")
+        pad = (v["High"].max() - v["Low"].min()) * 0.06
+        a.set_ylim(v["Low"].min() - pad, v["High"].max() + pad)
+        a.set_title(f"{code} - Daily - {c.iloc[-1]:,.2f}", fontweight="bold")
+        a.yaxis.tick_right()
+        a.grid(alpha=0.2)
+        a.legend(loc="upper left", fontsize=8)
+        b.plot(x, rsi.tail(n).values, color="#ba68c8")
+        b.axhline(70, color="#ef5350", ls=":")
+        b.axhline(30, color="#26a69a", ls=":")
+        b.set_ylim(0, 100)
+        b.set_title("RSI 14", fontsize=10)
+        b.yaxis.tick_right()
+        b.grid(alpha=0.2)
+        step = max(n // 6, 1)
+        b.set_xticks(x[::step], [d.strftime("%d %b") for d in v.index[::step]])
+        fig.tight_layout()
+        f = io.BytesIO()
+        fig.savefig(f, format="png", dpi=130)
+        plt.close(fig)
     r = requests.post(f"{API}/sendPhoto", data={"chat_id": CHAT, "caption": text},
                       files={"photo": ("chart.png", f.getvalue())}, timeout=30)
     if not r.ok:
