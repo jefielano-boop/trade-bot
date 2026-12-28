@@ -1,8 +1,6 @@
 name: Gold Scalper AI
 
 'on':
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
