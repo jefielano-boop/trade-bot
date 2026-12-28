@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 LOT = 0.01
 REPORT_EVERY = 3500          # گزارش ساعتی (ثانیه)
 ORDER_TICKETS = True         # برگه سفارش؛ اجرا با خود شما
-ASSETS = [("طلا XAUUSD", "XAUUSD", "GC=F"), ("بیت‌کوین", "BTCUSD", "BTC-USD"),
+ASSETS = [("طلا XAUUSD", "XAUUSD", "GC=F")]
           ("شاخص دلار", "DXY", "DX-Y.NYB")]
 NEWS = {"طلا": "قیمت جهانی طلا", "دلار و فارکس": "فارکس دلار یورو",
         "ارز دیجیتال": "بیت‌کوین ارز دیجیتال", "نفت": "قیمت جهانی نفت",
