@@ -87,12 +87,14 @@ def signal(state, name, code, s):
             state[s] = x
     elif side and side != x.get("last"):
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
-        word = "BUY خرید 🟢" if side == 1 else "SELL فروش 🔴"
-        text = f"{name}: {word}\nورود: {price:,.2f}\nSL: {sl:,.2f}\nTP: {tp:,.2f}"
+        word = "خرید 🟢" if side == 1 else "فروش 🔴"
+        text = (f"📌 سیگنال {word} — {code}\n\n"
+                f"ورود: {price:,.2f}\nحد ضرر: {sl:,.2f}\nحد سود: {tp:,.2f}")
         if ORDER_TICKETS and code != "DXY":
-            text += (f"\n\n📋 برگه سفارش (خودتان اجرا کنید)\nنماد: {code}\nحجم: {LOT}\n"
-                     f"دکمه: {word.split()[0]}\nفاصله SL: {abs(price-sl):,.2f}\n"
-                     f"فاصله TP: {abs(tp-price):,.2f}\nاول قیمت بروکر را بررسی کنید.")
+            text += (f"\n\nحجم: {LOT}\nفاصله حد ضرر: {abs(price-sl):,.2f}\n"
+                     f"فاصله حد سود: {abs(tp-price):,.2f}\n\n"
+                     "⚠️ قیمت بروکر ممکن است فرق کند؛ فاصله‌ها را از قیمت بروکر حساب کنید.\n"
+                     "معامله را خودتان باز کنید.")
         send(text)
         log(state, text)
         state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side}
