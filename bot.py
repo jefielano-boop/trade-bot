@@ -37,9 +37,26 @@ def ema_side(c):
     return 1 if c.iloc[-1] > fast > slow else -1 if c.iloc[-1] < fast < slow else 0
 
 
+def early(state, code, s, live, atr):
+    """آماده‌باش: کندل هنوز بسته نشده ولی شرط سیگنال برقرار است"""
+    x = state.get(s, {})
+    side = ema_side(live["Close"])
+    candle = str(live.index[-1])
+    if x.get("k") or not side or side == x.get("last") or state.get("warn") == candle:
+        return
+    price = float(live["Close"].iloc[-1])
+    sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
+    word = "خرید 🟢" if side == 1 else "فروش 🔴"
+    send(f"⏳ آماده‌باش {word} — {code}\n\n"
+         f"ورود تقریبی: {price:,.2f}\nحد ضرر: {sl:,.2f}\nحد سود: {tp:,.2f}\n\n"
+         "هنوز قطعی نیست. منتظر پیام ورود بمانید.")
+    state["warn"] = candle
+
+
 def signal(state, name, code, s):
     d = yf.Ticker(s).history(period="5d", interval="15m").dropna()
     now = pd.Timestamp.now(tz=d.index.tz)
+    live = d
     d = d[d.index + pd.Timedelta("15min") <= now]
     if len(d) < 50 or now - d.index[-1] > pd.Timedelta("60min"):
         return
@@ -81,6 +98,8 @@ def signal(state, name, code, s):
         state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side}
     else:
         state[s] = {"last": side}
+    if len(live) > len(d):
+        early(state, code, s, live, atr)
 
 
 def trendline(ax, values, kind, color, label, w=4):
