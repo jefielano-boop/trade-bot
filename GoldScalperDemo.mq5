@@ -1,4 +1,4 @@
-//+------------------------------------------------------------------+
+﻿//+------------------------------------------------------------------+
 //| GoldScalperDemo.mq5 - XAUUSD M1 scalper, DEMO accounts only      |
 //+------------------------------------------------------------------+
 #property strict
@@ -16,10 +16,57 @@ input double TrailATR       = 1.2;   // Trailing distance ATR x
 input int    StartHour      = 10;    // Trading from (broker server hour)
 input int    EndHour        = 20;    // Trading until (broker server hour)
 input long   Magic          = 26122801;
+// Fill these in the EA window inside MT5. Never write the token in this file.
+input string TgToken        = "";    // Telegram bot token
+input string TgChatId       = "";    // Telegram chat ID
 
 CTrade trade;
 int hFast, hSlow, hTrendFast, hTrendSlow, hRsi, hAtr;
 datetime lastBar = 0;
+
+// Percent-encode text as UTF-8 for an HTTP form
+string UrlEncode(const string text)
+{
+   uchar b[];
+   int n = StringToCharArray(text, b, 0, WHOLE_ARRAY, CP_UTF8) - 1;
+   string out = "";
+   for(int i = 0; i < n; i++)
+      out += StringFormat("%%%02X", b[i]);
+   return out;
+}
+
+// Needs https://api.telegram.org in Tools > Options > Expert Advisors > WebRequest
+void Notify(const string text)
+{
+   if(TgToken == "" || TgChatId == "" || MQLInfoInteger(MQL_TESTER)) return;
+   string body = "chat_id=" + UrlEncode(TgChatId) + "&text=" + UrlEncode(text);
+   char data[], result[];
+   string resultHeaders;
+   int n = StringToCharArray(body, data, 0, WHOLE_ARRAY, CP_UTF8) - 1;
+   ArrayResize(data, n);
+   ResetLastError();
+   int code = WebRequest("POST", "https://api.telegram.org/bot" + TgToken + "/sendMessage",
+                         "Content-Type: application/x-www-form-urlencoded\r\n",
+                         5000, data, result, resultHeaders);
+   if(code != 200) Print("Telegram failed: HTTP ", code, ", error ", GetLastError());
+}
+
+// Tell Telegram when one of this EA's positions closes
+void OnTradeTransaction(const MqlTradeTransaction &trans,
+                        const MqlTradeRequest &request,
+                        const MqlTradeResult &result)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || !HistoryDealSelect(trans.deal)) return;
+   if(HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != Magic ||
+      HistoryDealGetString(trans.deal, DEAL_SYMBOL) != _Symbol ||
+      HistoryDealGetInteger(trans.deal, DEAL_ENTRY) != DEAL_ENTRY_OUT) return;
+   double pl = HistoryDealGetDouble(trans.deal, DEAL_PROFIT) +
+               HistoryDealGetDouble(trans.deal, DEAL_SWAP) +
+               HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
+   Notify("⛔ خروج — " + _Symbol + "\n\nقیمت خروج: " +
+          DoubleToString(HistoryDealGetDouble(trans.deal, DEAL_PRICE), _Digits) +
+          "\nسود/ضرر: " + DoubleToString(pl, 2));
+}
 
 int OnInit()
 {
@@ -40,6 +87,7 @@ int OnInit()
    trade.SetExpertMagicNumber(Magic);
    trade.SetTypeFillingBySymbol(_Symbol);
    trade.SetDeviationInPoints(20);
+   Notify("ربات MT5 وصل شد ✅ (حساب دمو)");
    return INIT_SUCCEEDED;
 }
 
@@ -169,6 +217,16 @@ void OnTick()
 
    bool ok = buy ? trade.Buy(lots, _Symbol, 0, sl, tp, "GSD")
                  : trade.Sell(lots, _Symbol, 0, sl, tp, "GSD");
-   if(!ok) Print("Order failed: ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
+   uint code = trade.ResultRetcode();
+   if(!ok || (code != TRADE_RETCODE_DONE && code != TRADE_RETCODE_PLACED))
+   {
+      Print("Order failed: ", code, " ", trade.ResultRetcodeDescription());
+      return;
+   }
+   Notify((buy ? "📌 خرید باز شد 🟢 — " : "📌 فروش باز شد 🔴 — ") + _Symbol +
+          "\n\nورود: " + DoubleToString(trade.ResultPrice() > 0 ? trade.ResultPrice() : entry, _Digits) +
+          "\nحد ضرر: " + DoubleToString(sl, _Digits) +
+          "\nحد سود: " + DoubleToString(tp, _Digits) +
+          "\nحجم: " + DoubleToString(lots, 2));
 }
 //+------------------------------------------------------------------+
