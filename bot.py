@@ -31,6 +31,93 @@ def log(state, text):
     del journal[:-500]
 
 
+LOTS = [0.01, 0.02, 0.05]
+FA = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
+def fa(v):
+    return f"{v:,.2f}".translate(FA)
+
+
+def api(method, **data):
+    r = requests.post(f"{API}/{method}", json=data, timeout=20)
+    if not r.ok:
+        raise RuntimeError(f"telegram error {r.status_code}")
+    return r.json().get("result")
+
+
+def keyboard(cid, side):
+    word = "خرید" if side == 1 else "فروش"
+    b = lambda text, act, **kw: {"text": text, "callback_data": f"{act}:{cid}", **kw}
+    # تلگرام در چیدمان، دکمه اول را سمت چپ می‌گذارد
+    return {"inline_keyboard": [
+        [b("رد معامله", "no", style="danger"), b(f"تأیید {word}", "ok", style="success")],
+        [b("تحلیل مجدد", "re"), b("تغییر حجم", "lot")]]}
+
+
+def card_text(c, title):
+    return (f"<b>{title} — {c['code']}</b>\n\n"
+            f"ورود: {fa(c['price'])} | حد ضرر: {fa(c['sl'])} | حد سود: {fa(c['tp'])}\n"
+            f"حجم: {str(c['lot']).translate(FA)}\n\n"
+            "<i>معامله خودکار باز نمی‌شود. قیمت بروکر را بررسی کنید.</i>")
+
+
+def send_card(state, title, code, side, price, sl, tp):
+    state["card_no"] = state.get("card_no", 0) + 1
+    cid = str(state["card_no"])
+    c = {"title": title, "code": code, "side": side, "price": price,
+         "sl": sl, "tp": tp, "lot": LOT}
+    cards = state.setdefault("cards", {})
+    cards[cid] = c
+    for old in list(cards)[:-30]:
+        del cards[old]
+    text = card_text(c, title)
+    api("sendMessage", chat_id=CHAT, text=text, parse_mode="HTML",
+        reply_markup=keyboard(cid, side))
+    return text
+
+
+def handle_buttons(state):
+    """دکمه‌هایی که از اجرای قبلی تا حالا زده شده‌اند"""
+    updates = api("getUpdates", offset=state.get("offset", 0), timeout=0,
+                  allowed_updates=["callback_query"])
+    for u in updates:
+        state["offset"] = u["update_id"] + 1
+        q = u.get("callback_query")
+        if not q or str(q.get("message", {}).get("chat", {}).get("id")) != str(CHAT):
+            continue
+        safe("button", button, state, q)
+
+
+def button(state, q):
+    try:
+        api("answerCallbackQuery", callback_query_id=q["id"])
+    except RuntimeError:
+        pass  # مهلت پاسخ تلگرام گذشته است
+    act, _, cid = q.get("data", "").partition(":")
+    c = state.get("cards", {}).get(cid)
+    if not c:
+        return
+    msg = {"chat_id": CHAT, "message_id": q["message"]["message_id"]}
+    if act == "lot":
+        c["lot"] = LOTS[(LOTS.index(c["lot"]) + 1) % len(LOTS)] if c["lot"] in LOTS else LOTS[0]
+        api("editMessageText", **msg, text=card_text(c, c["title"]), parse_mode="HTML",
+            reply_markup=keyboard(cid, c["side"]))
+    elif act in ("ok", "no"):
+        api("editMessageReplyMarkup", **msg, reply_markup={"inline_keyboard": []})
+        if act == "ok":
+            word = "BUY" if c["side"] == 1 else "SELL"
+            send(f"✅ تأیید شد — خودتان باز کنید\n\n{c['code']} {word}\nحجم: {c['lot']}\n"
+                 f"ورود: {c['price']:,.2f}\nحد ضرر: {c['sl']:,.2f}\nحد سود: {c['tp']:,.2f}\n\n"
+                 "⚠️ ممکن است قیمت از زمان سیگنال تغییر کرده باشد.")
+        else:
+            send("❌ معامله رد شد.")
+        log(state, f"{c['code']}: {act} ({c['lot']})")
+    elif act == "re":
+        for name, code, s in ASSETS:
+            safe(name, report, name, code, s)
+
+
 def ema_side(c):
     fast = c.ewm(span=20).mean().iloc[-1]
     slow = c.ewm(span=50).mean().iloc[-1]
@@ -46,10 +133,7 @@ def early(state, code, s, live, atr):
         return
     price = float(live["Close"].iloc[-1])
     sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
-    word = "خرید 🟢" if side == 1 else "فروش 🔴"
-    send(f"⏳ آماده‌باش {word} — {code}\n\n"
-         f"ورود تقریبی: {price:,.2f}\nحد ضرر: {sl:,.2f}\nحد سود: {tp:,.2f}\n\n"
-         "هنوز قطعی نیست. منتظر پیام ورود بمانید.")
+    send_card(state, "⏳ آماده‌باش (هنوز قطعی نیست)", code, side, price, sl, tp)
     state["warn"] = candle
 
 
@@ -88,14 +172,7 @@ def signal(state, name, code, s):
     elif side and side != x.get("last"):
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
         word = "خرید 🟢" if side == 1 else "فروش 🔴"
-        text = (f"📌 سیگنال {word} — {code}\n\n"
-                f"ورود: {price:,.2f}\nحد ضرر: {sl:,.2f}\nحد سود: {tp:,.2f}")
-        if ORDER_TICKETS and code != "DXY":
-            text += (f"\n\nحجم: {LOT}\nفاصله حد ضرر: {abs(price-sl):,.2f}\n"
-                     f"فاصله حد سود: {abs(tp-price):,.2f}\n\n"
-                     "⚠️ قیمت بروکر ممکن است فرق کند؛ فاصله‌ها را از قیمت بروکر حساب کنید.\n"
-                     "معامله را خودتان باز کنید.")
-        send(text)
+        text = send_card(state, f"سیگنال {word}", code, side, price, sl, tp)
         log(state, text)
         state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side}
     else:
@@ -193,6 +270,7 @@ def main():
         state = {}
     if MANUAL:
         send("ربات وصل شد ✅")
+    safe("buttons", handle_buttons, state)
     for name, code, s in ASSETS:
         safe(name, signal, state, name, code, s)
     now = pd.Timestamp.now(tz="UTC").timestamp()
