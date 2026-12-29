@@ -36,7 +36,7 @@ FA = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 
 def fa(v):
-    return f"{v:,.2f}".removesuffix(".00").translate(FA)
+    return f"{v:,.2f}".removesuffix(".00")
 
 
 def api(method, **data):
@@ -47,20 +47,26 @@ def api(method, **data):
 
 
 def keyboard(cid, side):
-    word = "خرید" if side == 1 else "فروش"
+    word, en = ("خرید", "Buy") if side == 1 else ("فروش", "Sell")
     b = lambda text, act, **kw: {"text": text, "callback_data": f"{act}:{cid}", **kw}
     # تلگرام در چیدمان، دکمه اول را سمت چپ می‌گذارد
     return {"inline_keyboard": [
-        [b("رد معامله", "no", style="danger"), b(f"تأیید {word}", "ok", style="success")],
-        [b("تحلیل مجدد", "re"), b("تغییر حجم", "lot")]]}
+        [b("رد | Reject", "no", style="danger"), b(f"تأیید {word} | {en}", "ok", style="success")],
+        [b("تحلیل | Analyze", "re"), b("حجم | Lot", "lot")]]}
 
 
 def card_text(c, title):
-    note = ("اعداد زیر صرفاً برای نمایش هستند و سیگنال واقعی محسوب نمی‌شوند." if c.get("sample")
-            else "معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.")
-    lot = "" if c["lot"] == LOT else f"\nحجم: {str(c['lot']).translate(FA)}"
-    return (f"<b>{title} — {c['code']}</b>\n\n<i>{note}</i>\n\n"
-            f"ورود: {fa(c['price'])} | حد ضرر: {fa(c['sl'])} | حد سود: {fa(c['tp'])}{lot}")
+    note = ("اعداد زیر صرفاً برای نمایش هستند و سیگنال واقعی محسوب نمی‌شوند.\n"
+            "Sample only, not a real signal." if c.get("sample")
+            else "معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.\n"
+                 "No auto-trading. Check your broker price.")
+    en = {"سیگنال": "Signal", "نمونه سیگنال فرضی": "Sample signal"}.get(title, "Get ready")
+    side = "خرید / BUY 🟢" if c["side"] == 1 else "فروش / SELL 🔴"
+    lot = "" if c["lot"] == LOT else f"\nحجم / Lot: {c['lot']}"
+    return (f"<b>{title} — {c['code']}</b>\n<b>{en}</b>\n{side}\n\n<i>{note}</i>\n\n"
+            f"ورود / Entry: {fa(c['price'])}\n"
+            f"حد ضرر / Stop Loss: {fa(c['sl'])}\n"
+            f"حد سود / Take Profit: {fa(c['tp'])}{lot}")
 
 
 def send_card(state, title, code, side, price, sl, tp, sample=False):
