@@ -36,7 +36,7 @@ FA = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 
 
 def fa(v):
-    return f"{v:,.2f}".translate(FA)
+    return f"{v:,.2f}".removesuffix(".00").translate(FA)
 
 
 def api(method, **data):
@@ -56,17 +56,18 @@ def keyboard(cid, side):
 
 
 def card_text(c, title):
-    return (f"<b>{title} — {c['code']}</b>\n\n"
-            f"ورود: {fa(c['price'])} | حد ضرر: {fa(c['sl'])} | حد سود: {fa(c['tp'])}\n"
-            f"حجم: {str(c['lot']).translate(FA)}\n\n"
-            "<i>معامله خودکار باز نمی‌شود. قیمت بروکر را بررسی کنید.</i>")
+    note = ("اعداد زیر صرفاً برای نمایش هستند و سیگنال واقعی محسوب نمی‌شوند." if c.get("sample")
+            else "معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.")
+    lot = "" if c["lot"] == LOT else f"\nحجم: {str(c['lot']).translate(FA)}"
+    return (f"<b>{title} — {c['code']}</b>\n\n<i>{note}</i>\n\n"
+            f"ورود: {fa(c['price'])} | حد ضرر: {fa(c['sl'])} | حد سود: {fa(c['tp'])}{lot}")
 
 
-def send_card(state, title, code, side, price, sl, tp):
+def send_card(state, title, code, side, price, sl, tp, sample=False):
     state["card_no"] = state.get("card_no", 0) + 1
     cid = str(state["card_no"])
     c = {"title": title, "code": code, "side": side, "price": price,
-         "sl": sl, "tp": tp, "lot": LOT}
+         "sl": sl, "tp": tp, "lot": LOT, "sample": sample}
     cards = state.setdefault("cards", {})
     cards[cid] = c
     for old in list(cards)[:-30]:
@@ -105,6 +106,9 @@ def button(state, q):
             reply_markup=keyboard(cid, c["side"]))
     elif act in ("ok", "no"):
         api("editMessageReplyMarkup", **msg, reply_markup={"inline_keyboard": []})
+        if c.get("sample"):
+            send("این فقط نمونه است؛ معامله‌ای باز نکنید.")
+            return
         if act == "ok":
             word = "BUY" if c["side"] == 1 else "SELL"
             send(f"✅ تأیید شد — خودتان باز کنید\n\n{c['code']} {word}\nحجم: {c['lot']}\n"
@@ -133,7 +137,7 @@ def early(state, code, s, live, atr):
         return
     price = float(live["Close"].iloc[-1])
     sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
-    send_card(state, "⏳ آماده‌باش (هنوز قطعی نیست)", code, side, price, sl, tp)
+    send_card(state, "آماده‌باش (هنوز قطعی نیست)", code, side, price, sl, tp)
     state["warn"] = candle
 
 
@@ -172,7 +176,7 @@ def signal(state, name, code, s):
     elif side and side != x.get("last"):
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
         word = "خرید 🟢" if side == 1 else "فروش 🔴"
-        text = send_card(state, f"سیگنال {word}", code, side, price, sl, tp)
+        text = send_card(state, "سیگنال", code, side, price, sl, tp)
         log(state, text)
         state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side}
     else:
@@ -271,6 +275,8 @@ def main():
     if MANUAL:
         send("ربات وصل شد ✅")
     safe("buttons", handle_buttons, state)
+    if MANUAL:
+        safe("sample", send_card, state, "نمونه سیگنال فرضی", "XAUUSD", 1, 2650, 2645, 2660, True)
     for name, code, s in ASSETS:
         safe(name, signal, state, name, code, s)
     now = pd.Timestamp.now(tz="UTC").timestamp()
