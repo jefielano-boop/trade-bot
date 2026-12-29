@@ -3,6 +3,7 @@ import xml.etree.ElementTree as ET
 import pandas as pd
 import yfinance as yf
 import matplotlib
+from PIL import Image, ImageDraw, ImageFont
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -55,18 +56,69 @@ def keyboard(cid, side):
         [b("تحلیل | Analyze", "re"), b("حجم | Lot", "lot")]]}
 
 
-def card_text(c, title):
-    note = ("اعداد زیر صرفاً برای نمایش هستند و سیگنال واقعی محسوب نمی‌شوند.\n"
-            "Sample only, not a real signal." if c.get("sample")
-            else "معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.\n"
-                 "No auto-trading. Check your broker price.")
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+
+
+def card_image(c, title):
+    """کارت دو زبانه به صورت تصویر؛ دکمه‌ها زیر آن می‌آیند"""
+    def font(size, bold=False):
+        name = "Vazirmatn-Bold.ttf" if bold else "Vazirmatn-Regular.ttf"
+        return ImageFont.truetype(os.path.join(FONTS, name), size)
+
+    img = Image.new("RGB", (1080, 860), "#e8e8e8")
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((30, 30, 1050, 830), radius=44, outline="#c9c9c9", width=3)
+    R, L, ink, grey = 1000, 80, "#111111", "#555555"
+
+    def fa_text(y, text, f, fill=ink):
+        d.text((R, y), text, font=f, fill=fill, anchor="rm", direction="rtl")
+
+    def en_text(y, text, f, fill=ink):
+        d.text((L, y), text, font=f, fill=fill, anchor="lm", direction="ltr")
+
     en = {"سیگنال": "Signal", "نمونه سیگنال فرضی": "Sample signal"}.get(title, "Get ready")
-    side = "خرید / BUY 🟢" if c["side"] == 1 else "فروش / SELL 🔴"
-    lot = "" if c["lot"] == LOT else f"\nحجم / Lot: {c['lot']}"
-    return (f"<b>{title} — {c['code']}</b>\n<b>{en}</b>\n{side}\n\n<i>{note}</i>\n\n"
-            f"ورود / Entry: {fa(c['price'])}\n"
-            f"حد ضرر / Stop Loss: {fa(c['sl'])}\n"
-            f"حد سود / Take Profit: {fa(c['tp'])}{lot}")
+    fa_title = "آماده‌باش" if en == "Get ready" else title
+    fa_text(110, f"{fa_title} — {c['code']}", font(50, True))
+    en_text(185, f"{en} — {c['code']}", font(44, True))
+    if c.get("sample"):
+        notes = ("اعداد فقط نمایشی‌اند و سیگنال واقعی نیستند.", "Sample numbers only, not a real signal.")
+    elif en == "Get ready":
+        notes = ("هنوز قطعی نیست؛ منتظر سیگنال بمانید.", "Not confirmed yet. Wait for the signal.")
+    else:
+        notes = ("معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.", "No auto-trading. Check your broker price.")
+    fa_text(275, notes[0], font(34), grey)
+    en_text(335, notes[1], font(32), grey)
+
+    buy = c["side"] == 1
+    color = "#3a7a49" if buy else "#9c3f3b"
+    d.rounded_rectangle((L, 395, R, 485), radius=20, fill=color)
+    d.text((540, 440), "BUY" if buy else "SELL", font=font(46, True), fill="white", anchor="mm")
+    d.text((R - 30, 440), "خرید" if buy else "فروش", font=font(42, True), fill="white",
+           anchor="rm", direction="rtl")
+
+    rows = [("ورود", "Entry", c["price"]), ("حد ضرر", "Stop Loss", c["sl"]),
+            ("حد سود", "Take Profit", c["tp"])]
+    for i, (label, eng, value) in enumerate(rows):
+        y = 560 + i * 95
+        fa_text(y, label, font(42))
+        en_text(y, eng, font(38))
+        d.text((560, y), fa(value), font=font(52, True), fill=ink, anchor="mm")
+        if i < 2:
+            d.line((L, y + 47, R, y + 47), fill="#d2d2d2", width=2)
+
+    f = io.BytesIO()
+    img.save(f, format="PNG")
+    return f.getvalue()
+
+
+def card_caption(c):
+    return "" if c["lot"] == LOT else f"حجم / Lot: {c['lot']}"
+
+
+def upload(method, png, field, data):
+    r = requests.post(f"{API}/{method}", data=data, files={field: ("card.png", png)}, timeout=30)
+    if not r.ok:
+        raise RuntimeError(f"telegram error {r.status_code}")
 
 
 def send_card(state, title, code, side, price, sl, tp, sample=False):
@@ -78,10 +130,10 @@ def send_card(state, title, code, side, price, sl, tp, sample=False):
     cards[cid] = c
     for old in list(cards)[:-30]:
         del cards[old]
-    text = card_text(c, title)
-    api("sendMessage", chat_id=CHAT, text=text, parse_mode="HTML",
-        reply_markup=keyboard(cid, side))
-    return text
+    upload("sendPhoto", card_image(c, title), "photo",
+           {"chat_id": CHAT, "reply_markup": json.dumps(keyboard(cid, side))})
+    return (f"{title} — {code} {'BUY' if side == 1 else 'SELL'}\n"
+            f"Entry: {fa(price)} | SL: {fa(sl)} | TP: {fa(tp)}")
 
 
 def handle_buttons(state):
@@ -108,7 +160,7 @@ def button(state, q):
     msg = {"chat_id": CHAT, "message_id": q["message"]["message_id"]}
     if act == "lot":
         c["lot"] = LOTS[(LOTS.index(c["lot"]) + 1) % len(LOTS)] if c["lot"] in LOTS else LOTS[0]
-        api("editMessageText", **msg, text=card_text(c, c["title"]), parse_mode="HTML",
+        api("editMessageCaption", **msg, caption=card_caption(c),
             reply_markup=keyboard(cid, c["side"]))
     elif act in ("ok", "no"):
         api("editMessageReplyMarkup", **msg, reply_markup={"inline_keyboard": []})
