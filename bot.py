@@ -339,7 +339,9 @@ def report(name, code, s):
     low, high = v["Low"].tail(20).min(), v["High"].tail(20).max()
     trend = {1: "صعودی 📈", -1: "نزولی 📉", 0: "خنثی ➖"}[ema_side(c)]
     text = (f"📊 {name}\nقیمت: {c.iloc[-1]:,.2f}\nروند روزانه: {trend}\n"
-            f"RSI: {rsi.iloc[-1]:.0f}\nحمایت: {low:,.2f}\nمقاومت: {high:,.2f}{source}")
+            f"RSI: {rsi.iloc[-1]:.0f}\n"
+            f"حمایت امروز: {v['Low'].iloc[-1]:,.2f}\nمقاومت امروز: {v['High'].iloc[-1]:,.2f}\n"
+            f"حمایت ۲۰ روزه: {low:,.2f}\nمقاومت ۲۰ روزه: {high:,.2f}{source}")
     with plt.style.context("dark_background"):
         fig, (a, b) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
                                    gridspec_kw={"height_ratios": [3, 1]})
