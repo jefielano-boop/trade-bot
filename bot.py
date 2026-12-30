@@ -104,6 +104,8 @@ def spot_candles(interval, size):
 def clean(d):
     """سقف/کف خراب داده (مثل صفر) با بدنه همان کندل جایگزین می‌شود"""
     d = d.copy()
+    bad_open = ~((d["Open"] > 0.8 * d["Close"]) & (d["Open"] < 1.2 * d["Close"]))
+    d.loc[bad_open, "Open"] = d.loc[bad_open, "Close"]
     body = d[["Open", "Close"]]
     bad_low = ~(d["Low"] > 0.8 * d["Close"])
     bad_high = ~(d["High"] < 1.2 * d["Close"])
@@ -351,8 +353,10 @@ def report(name, code, s):
     trend = {1: "صعودی 📈", -1: "نزولی 📉", 0: "خنثی ➖"}[ema_side(c)]
     text = (f"📊 {name}\nقیمت: {c.iloc[-1]:,.2f}\nروند روزانه: {trend}\n"
             f"RSI: {rsi.iloc[-1]:.0f}\n"
-            f"حمایت امروز: {v['Low'].iloc[-1]:,.2f}\nمقاومت امروز: {v['High'].iloc[-1]:,.2f}\n"
-            f"حمایت ۲۰ روزه: {low:,.2f}\nمقاومت ۲۰ روزه: {high:,.2f}{source}")
+            f"\n🔴 مقاومت (سقفی که قیمت سخت از آن رد می‌شود)\n"
+            f"امروز: {v['High'].iloc[-1]:,.2f}\n۲۰ روزه: {high:,.2f}\n"
+            f"\n🟢 حمایت (کفی که قیمت سخت از آن پایین‌تر می‌رود)\n"
+            f"امروز: {v['Low'].iloc[-1]:,.2f}\n۲۰ روزه: {low:,.2f}\n{source}")
     with plt.style.context("dark_background"):
         fig, (a, b) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
                                    gridspec_kw={"height_ratios": [3, 1]})
