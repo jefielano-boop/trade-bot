@@ -282,6 +282,11 @@ def trendline(ax, values, kind, color, label, w=4):
 
 def report(name, code, s):
     h = yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna()
+    off = spot_offset(code, float(h["Close"].iloc[-1]))
+    if off:
+        h = h + off
+    source = ("" if code != "XAUUSD" else
+              "\nمنبع قیمت: فیوچرز (اسپات در دسترس نبود)" if off is None else "\nمنبع قیمت: اسپات")
     c = h["Close"]
     diff = c.diff()
     gain = diff.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
@@ -293,7 +298,7 @@ def report(name, code, s):
     low, high = v["Low"].tail(20).min(), v["High"].tail(20).max()
     trend = {1: "صعودی 📈", -1: "نزولی 📉", 0: "خنثی ➖"}[ema_side(c)]
     text = (f"📊 {name}\nقیمت: {c.iloc[-1]:,.2f}\nروند روزانه: {trend}\n"
-            f"RSI: {rsi.iloc[-1]:.0f}\nحمایت: {low:,.2f}\nمقاومت: {high:,.2f}")
+            f"RSI: {rsi.iloc[-1]:.0f}\nحمایت: {low:,.2f}\nمقاومت: {high:,.2f}{source}")
     with plt.style.context("dark_background"):
         fig, (a, b) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
                                    gridspec_kw={"height_ratios": [3, 1]})
