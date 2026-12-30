@@ -278,7 +278,9 @@ def signal(state, name, code, s):
             if why:
                 break
         if not why and side == -k:
-            why = f"روند برگشت، خروج ({price + adj:,.2f})"
+            now_price = float(live["Close"].iloc[-1])
+            off = 0.0 if spot else spot_offset(code, now_price)
+            why = f"روند برگشت، خروج ({now_price + (adj if off is None else off):,.2f})"
         if why:
             text = f"{name}: ⛔ خروج\n{why}\nاگر معامله باز است، بررسی و خودتان ببندید."
             send(text)
@@ -288,9 +290,11 @@ def signal(state, name, code, s):
             x.update(seen=seen, last=side)
             state[s] = x
     elif side and side != x.get("last"):
+        # ورود با قیمت لحظه ارسال، نه بسته شدن کندل قبلی
+        price = float(live["Close"].iloc[-1])
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
         word = "خرید 🟢" if side == 1 else "فروش 🔴"
-        off = 0.0 if spot else spot_offset(code, float(live["Close"].iloc[-1]))
+        off = 0.0 if spot else spot_offset(code, price)
         adj = off or 0.0
         text = send_card(state, "سیگنال", code, side, price + adj, sl + adj, tp + adj,
                          futures=off is None)
