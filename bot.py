@@ -101,6 +101,17 @@ def spot_candles(interval, size):
         return None
 
 
+def clean(d):
+    """سقف/کف خراب داده (مثل صفر) با بدنه همان کندل جایگزین می‌شود"""
+    d = d.copy()
+    body = d[["Open", "Close"]]
+    bad_low = ~(d["Low"] > 0.8 * d["Close"])
+    bad_high = ~(d["High"] < 1.2 * d["Close"])
+    d.loc[bad_low, "Low"] = body.min(axis=1)[bad_low]
+    d.loc[bad_high, "High"] = body.max(axis=1)[bad_high]
+    return d
+
+
 def card_image(c, title):
     """کارت دو زبانه به صورت تصویر؛ دکمه‌ها زیر آن می‌آیند"""
     def font(size, bold=False):
@@ -250,7 +261,7 @@ def signal(state, name, code, s):
     d = spot_candles("15min", 500) if code == "XAUUSD" else None
     spot = d is not None
     if not spot:
-        d = yf.Ticker(s).history(period="5d", interval="15m").dropna()
+        d = clean(yf.Ticker(s).history(period="5d", interval="15m").dropna())
     now = pd.Timestamp.now(tz=d.index.tz)
     live = d
     d = d[d.index + pd.Timedelta("15min") <= now]
@@ -322,7 +333,7 @@ def report(name, code, s):
     h = spot_candles("1day", 260) if code == "XAUUSD" else None
     spot = h is not None
     if not spot:
-        h = yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna()
+        h = clean(yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna())
     off = 0.0 if spot else spot_offset(code, float(h["Close"].iloc[-1]))
     if off:
         h = h + off
