@@ -107,9 +107,9 @@ def card_image(c, title):
         name = "Vazirmatn-Bold.ttf" if bold else "Vazirmatn-Regular.ttf"
         return ImageFont.truetype(os.path.join(FONTS, name), size)
 
-    img = Image.new("RGB", (1080, 860), "#e8e8e8")
+    img = Image.new("RGB", (1080, 1030), "#e8e8e8")
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((30, 30, 1050, 830), radius=44, outline="#c9c9c9", width=3)
+    d.rounded_rectangle((30, 30, 1050, 1000), radius=44, outline="#c9c9c9", width=3)
     R, L, ink, grey = 1000, 80, "#111111", "#555555"
 
     def fa_text(y, text, f, fill=ink):
@@ -149,6 +149,15 @@ def card_image(c, title):
         d.text((560, y), fa(value), font=font(52, True), fill=ink, anchor="mm")
         if i < 2:
             d.line((L, y + 47, R, y + 47), fill="#d2d2d2", width=2)
+
+    d.rounded_rectangle((L, 815, R, 970), radius=20, fill="#ffffff")
+    fa_x = R - 30
+    d.text((fa_x, 850), "فاصله از قیمت بروکر", font=font(34, True), fill=ink, anchor="rm", direction="rtl")
+    d.text((L + 30, 850), "Distance", font=font(32, True), fill=ink, anchor="lm")
+    d.text((L + 30, 920), f"SL: {fa(abs(c['price'] - c['sl']))}", font=font(48, True),
+           fill="#9c3f3b", anchor="lm")
+    d.text((fa_x, 920), f"TP: {fa(abs(c['tp'] - c['price']))}", font=font(48, True),
+           fill="#3a7a49", anchor="rm")
 
     f = io.BytesIO()
     img.save(f, format="PNG")
