@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      auto:
+        description: "timer run (no sample messages)"
+        required: false
+        default: "false"
 permissions:
   contents: write
 concurrency: bot
@@ -19,7 +24,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ inputs.auto == 'true' && 'timer' || github.event_name }}
       - run: |
           git config user.name bot
           git config user.email bot@users.noreply.github.com
