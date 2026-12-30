@@ -82,6 +82,25 @@ def spot_offset(code, futures_price):
         return None
 
 
+def spot_candles(interval, size):
+    """کندل‌های اسپات XAU/USD؛ بدون کلید یا در صورت خطا None"""
+    key = os.environ.get("TWELVEDATA_API_KEY")
+    if not key:
+        return None
+    try:
+        j = requests.get("https://api.twelvedata.com/time_series",
+                         params={"symbol": "XAU/USD", "interval": interval,
+                                 "outputsize": size, "timezone": "UTC"},
+                         headers={"Authorization": f"apikey {key}"}, timeout=20).json()
+        d = pd.DataFrame(j["values"]).set_index("datetime")
+        d.index = pd.to_datetime(d.index, utc=True)
+        d = d.rename(columns=str.capitalize)[["Open", "High", "Low", "Close"]].astype(float)
+        return d.sort_index()
+    except Exception as e:
+        print("candles", type(e).__name__)
+        return None
+
+
 def card_image(c, title):
     """کارت دو زبانه به صورت تصویر؛ دکمه‌ها زیر آن می‌آیند"""
     def font(size, bold=False):
@@ -211,7 +230,7 @@ def ema_side(c):
     return 1 if c.iloc[-1] > fast > slow else -1 if c.iloc[-1] < fast < slow else 0
 
 
-def early(state, code, s, live, atr):
+def early(state, code, s, live, atr, spot=False):
     """آماده‌باش: کندل هنوز بسته نشده ولی شرط سیگنال برقرار است"""
     x = state.get(s, {})
     side = ema_side(live["Close"])
@@ -220,7 +239,7 @@ def early(state, code, s, live, atr):
         return
     price = float(live["Close"].iloc[-1])
     sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
-    off = spot_offset(code, price)
+    off = 0.0 if spot else spot_offset(code, price)
     adj = off or 0.0
     send_card(state, "آماده‌باش (هنوز قطعی نیست)", code, side, price + adj, sl + adj, tp + adj,
               futures=off is None)
@@ -228,7 +247,10 @@ def early(state, code, s, live, atr):
 
 
 def signal(state, name, code, s):
-    d = yf.Ticker(s).history(period="5d", interval="15m").dropna()
+    d = spot_candles("15min", 500) if code == "XAUUSD" else None
+    spot = d is not None
+    if not spot:
+        d = yf.Ticker(s).history(period="5d", interval="15m").dropna()
     now = pd.Timestamp.now(tz=d.index.tz)
     live = d
     d = d[d.index + pd.Timedelta("15min") <= now]
@@ -239,6 +261,11 @@ def signal(state, name, code, s):
     side = ema_side(d["Close"])
     x = state.get(s, {})
     seen = str(d.index[-1])
+    if x.get("k") and x.get("spot", False) != spot:
+        if not spot:  # معامله باز با اسپات ثبت شده؛ با داده فیوچرز بررسی نمی‌شود
+            return
+        move = x.get("off", 0.0)
+        x.update(sl=x["sl"] + move, tp=x["tp"] + move, off=0.0, spot=True)
     if x.get("k"):
         k, sl, tp = x["k"], x["sl"], x["tp"]
         why = None
@@ -263,16 +290,16 @@ def signal(state, name, code, s):
     elif side and side != x.get("last"):
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
         word = "خرید 🟢" if side == 1 else "فروش 🔴"
-        off = spot_offset(code, float(live["Close"].iloc[-1]))
+        off = 0.0 if spot else spot_offset(code, float(live["Close"].iloc[-1]))
         adj = off or 0.0
         text = send_card(state, "سیگنال", code, side, price + adj, sl + adj, tp + adj,
                          futures=off is None)
         log(state, text)
-        state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side, "off": adj}
+        state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side, "off": adj, "spot": spot}
     else:
         state[s] = {"last": side}
     if len(live) > len(d):
-        early(state, code, s, live, atr)
+        early(state, code, s, live, atr, spot)
 
 
 def trendline(ax, values, kind, color, label, w=4):
@@ -288,11 +315,14 @@ def trendline(ax, values, kind, color, label, w=4):
 
 
 def report(name, code, s):
-    h = yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna()
-    off = spot_offset(code, float(h["Close"].iloc[-1]))
+    h = spot_candles("1day", 260) if code == "XAUUSD" else None
+    spot = h is not None
+    if not spot:
+        h = yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna()
+    off = 0.0 if spot else spot_offset(code, float(h["Close"].iloc[-1]))
     if off:
         h = h + off
-    source = ("" if code != "XAUUSD" else
+    source = ("" if code != "XAUUSD" else "\nمنبع قیمت و تحلیل: اسپات" if spot else
               "\nمنبع قیمت: فیوچرز (اسپات در دسترس نبود)" if off is None else "\nمنبع قیمت: اسپات")
     c = h["Close"]
     diff = c.diff()
