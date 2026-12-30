@@ -59,12 +59,18 @@ def keyboard(cid, side):
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 
+PRICE = {}  # آخرین نتیجه دریافت قیمت اسپات، برای عیب‌یابی
+
+
 def spot_offset(code, futures_price):
     """اختلاف اسپات و فیوچرز؛ اگر قیمت تازه در دسترس نباشد None"""
     if code != "XAUUSD":
         return 0.0
     try:
         j = requests.get("https://xaus.com/api/v1/spot", timeout=15).json()
+        PRICE.update(time=str(pd.Timestamp.now(tz="UTC")), futures=round(futures_price, 2),
+                     spot=j.get("spot_usd_oz"), status=j["data_state"]["status"],
+                     as_of=j.get("price_as_of"), error=None)
         if j["data_state"]["status"] != "fresh" or j.get("stale"):
             return None
         off = float(j["spot_usd_oz"]) - futures_price
@@ -72,6 +78,7 @@ def spot_offset(code, futures_price):
         return off if abs(off) < 0.03 * futures_price else None
     except Exception as e:
         print("spot", type(e).__name__)
+        PRICE.update(time=str(pd.Timestamp.now(tz="UTC")), error=type(e).__name__)
         return None
 
 
@@ -374,6 +381,8 @@ def main():
         for title, query in NEWS.items():
             safe(title, news, title, query)
         state["report"] = now
+    if PRICE:
+        state["price_check"] = PRICE
     with open("state.json", "w") as f:
         json.dump(state, f, ensure_ascii=False)
 
