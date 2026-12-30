@@ -59,10 +59,6 @@ def keyboard(cid, side):
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 
-# بروکر کاربر کمی بالاتر از اسپات xaus.com است (اندازه‌گیری ۲۰۲۶-۱۲-۳۰: ۰٫۶ تا ۱٫۵ دلار)
-BROKER_DIFF = 1.0
-
-
 PRICE = {}  # آخرین نتیجه دریافت قیمت اسپات، برای عیب‌یابی
 
 
@@ -77,7 +73,7 @@ def spot_offset(code, futures_price):
                      as_of=j.get("price_as_of"), error=None)
         if j["data_state"]["status"] != "fresh" or j.get("stale"):
             return None
-        off = float(j["spot_usd_oz"]) + BROKER_DIFF - futures_price
+        off = float(j["spot_usd_oz"]) - futures_price
         # اختلاف خیلی بزرگ یعنی داده خراب است
         return off if abs(off) < 0.03 * futures_price else None
     except Exception as e:
