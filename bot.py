@@ -107,11 +107,26 @@ def clean(d):
     bad_open = ~((d["Open"] > 0.8 * d["Close"]) & (d["Open"] < 1.2 * d["Close"]))
     d.loc[bad_open, "Open"] = d.loc[bad_open, "Close"]
     body = d[["Open", "Close"]]
-    bad_low = ~(d["Low"] > 0.8 * d["Close"])
-    bad_high = ~(d["High"] < 1.2 * d["Close"])
+    bad_low = ~((d["Low"] > 0.8 * d["Close"]) & (d["Low"] <= body.min(axis=1)))
+    bad_high = ~((d["High"] < 1.2 * d["Close"]) & (d["High"] >= body.max(axis=1)))
     d.loc[bad_low, "Low"] = body.min(axis=1)[bad_low]
     d.loc[bad_high, "High"] = body.max(axis=1)[bad_high]
     return d
+
+
+def fix_today(h, symbol):
+    """کندل روزانه امروز گاهی ناقص است؛ سقف و کف آن از کندل‌های ۱۵ دقیقه‌ای ساخته می‌شود"""
+    try:
+        m = clean(yf.Ticker(symbol).history(period="5d", interval="15m").dropna())
+        m = m[m.index.date == h.index[-1].date()]
+        if len(m):
+            last = h.index[-1]
+            h.loc[last, "Open"] = m["Open"].iloc[0]
+            h.loc[last, "High"] = max(m["High"].max(), h.loc[last, "Close"])
+            h.loc[last, "Low"] = min(m["Low"].min(), h.loc[last, "Close"])
+    except Exception as e:
+        print("today", type(e).__name__)
+    return h
 
 
 def card_image(c, title):
@@ -336,6 +351,7 @@ def report(name, code, s):
     spot = h is not None
     if not spot:
         h = clean(yf.Ticker(s).history(period="1y")[["Open", "High", "Low", "Close"]].dropna())
+        h = fix_today(h, s)
     off = 0.0 if spot else spot_offset(code, float(h["Close"].iloc[-1]))
     if off:
         h = h + off
