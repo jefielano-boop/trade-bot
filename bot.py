@@ -59,6 +59,22 @@ def keyboard(cid, side):
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 
+def spot_offset(code, futures_price):
+    """اختلاف اسپات و فیوچرز؛ اگر قیمت تازه در دسترس نباشد None"""
+    if code != "XAUUSD":
+        return 0.0
+    try:
+        j = requests.get("https://xaus.com/api/v1/spot", timeout=15).json()
+        if j["data_state"]["status"] != "fresh" or j.get("stale"):
+            return None
+        off = float(j["spot_usd_oz"]) - futures_price
+        # اختلاف خیلی بزرگ یعنی داده خراب است
+        return off if abs(off) < 0.03 * futures_price else None
+    except Exception as e:
+        print("spot", type(e).__name__)
+        return None
+
+
 def card_image(c, title):
     """کارت دو زبانه به صورت تصویر؛ دکمه‌ها زیر آن می‌آیند"""
     def font(size, bold=False):
@@ -86,6 +102,8 @@ def card_image(c, title):
         notes = ("هنوز قطعی نیست؛ منتظر سیگنال بمانید.", "Not confirmed yet. Wait for the signal.")
     else:
         notes = ("معامله خودکار باز نمی‌شود؛ قیمت بروکر را بررسی کنید.", "No auto-trading. Check your broker price.")
+    if c.get("futures"):
+        notes = ("قیمت اسپات در دسترس نبود؛ عددها فیوچرزند.", "Futures prices (no spot). Use distances only.")
     fa_text(275, notes[0], font(34), grey)
     en_text(335, notes[1], font(32), grey)
 
@@ -121,11 +139,11 @@ def upload(method, png, field, data):
         raise RuntimeError(f"telegram error {r.status_code}")
 
 
-def send_card(state, title, code, side, price, sl, tp, sample=False):
+def send_card(state, title, code, side, price, sl, tp, sample=False, futures=False):
     state["card_no"] = state.get("card_no", 0) + 1
     cid = str(state["card_no"])
     c = {"title": title, "code": code, "side": side, "price": price,
-         "sl": sl, "tp": tp, "lot": LOT, "sample": sample}
+         "sl": sl, "tp": tp, "lot": LOT, "sample": sample, "futures": futures}
     cards = state.setdefault("cards", {})
     cards[cid] = c
     for old in list(cards)[:-30]:
@@ -195,7 +213,10 @@ def early(state, code, s, live, atr):
         return
     price = float(live["Close"].iloc[-1])
     sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
-    send_card(state, "آماده‌باش (هنوز قطعی نیست)", code, side, price, sl, tp)
+    off = spot_offset(code, price)
+    adj = off or 0.0
+    send_card(state, "آماده‌باش (هنوز قطعی نیست)", code, side, price + adj, sl + adj, tp + adj,
+              futures=off is None)
     state["warn"] = candle
 
 
@@ -214,15 +235,16 @@ def signal(state, name, code, s):
     if x.get("k"):
         k, sl, tp = x["k"], x["sl"], x["tp"]
         why = None
+        adj = x.get("off", 0.0)
         for _, row in d[d.index > pd.Timestamp(x["seen"])].iterrows():
             if (row["Low"] <= sl) if k == 1 else (row["High"] >= sl):
-                why = f"حد ضرر خورد ({sl:,.2f})"
+                why = f"حد ضرر خورد ({sl + adj:,.2f})"
             elif (row["High"] >= tp) if k == 1 else (row["Low"] <= tp):
-                why = f"حد سود خورد ({tp:,.2f})"
+                why = f"حد سود خورد ({tp + adj:,.2f})"
             if why:
                 break
         if not why and side == -k:
-            why = f"روند برگشت، خروج ({price:,.2f})"
+            why = f"روند برگشت، خروج ({price + adj:,.2f})"
         if why:
             text = f"{name}: ⛔ خروج\n{why}\nاگر معامله باز است، بررسی و خودتان ببندید."
             send(text)
@@ -234,9 +256,12 @@ def signal(state, name, code, s):
     elif side and side != x.get("last"):
         sl, tp = price - side * 1.5 * atr, price + side * 3 * atr
         word = "خرید 🟢" if side == 1 else "فروش 🔴"
-        text = send_card(state, "سیگنال", code, side, price, sl, tp)
+        off = spot_offset(code, float(live["Close"].iloc[-1]))
+        adj = off or 0.0
+        text = send_card(state, "سیگنال", code, side, price + adj, sl + adj, tp + adj,
+                         futures=off is None)
         log(state, text)
-        state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side}
+        state[s] = {"k": side, "sl": sl, "tp": tp, "seen": seen, "last": side, "off": adj}
     else:
         state[s] = {"last": side}
     if len(live) > len(d):
