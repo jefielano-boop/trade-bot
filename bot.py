@@ -286,7 +286,11 @@ def signal(state, name, code, s):
     now = pd.Timestamp.now(tz=d.index.tz)
     live = d
     d = d[d.index + pd.Timedelta("15min") <= now]
-    if len(d) < 50 or now - d.index[-1] > pd.Timedelta("60min"):
+    ok = len(d) >= 50 and now - d.index[-1] <= pd.Timedelta("60min")
+    # برای عیب‌یابی: آخرین کندلی که برای سیگنال دیده شده
+    state["signal_check"] = {"candles": len(d), "last": str(d.index[-1]) if len(d) else None,
+                             "status": "ok" if ok else "old_data"}
+    if not ok:
         return
     price = float(d["Close"].iloc[-1])
     atr = float((d["High"] - d["Low"]).tail(14).mean())
@@ -444,7 +448,13 @@ def main():
     if MANUAL:
         safe("sample", send_card, state, "نمونه سیگنال فرضی", "XAUUSD", 1, 2650, 2645, 2660, True)
     for name, code, s in ASSETS:
-        safe(name, signal, state, name, code, s)
+        try:
+            signal(state, name, code, s)
+        except Exception as e:
+            print(name, type(e).__name__)
+            state["signal_check"] = {"status": "error", "error": type(e).__name__,
+                                     "line": e.__traceback__.tb_next.tb_lineno if e.__traceback__.tb_next
+                                     else e.__traceback__.tb_lineno}
     now = pd.Timestamp.now(tz="UTC").timestamp()
     if MANUAL or now - state.get("report", 0) >= REPORT_EVERY:
         for name, code, s in ASSETS:
