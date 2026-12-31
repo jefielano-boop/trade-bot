@@ -118,10 +118,42 @@ def clean(d):
     return d
 
 
+OHLC = ["Open", "High", "Low", "Close"]
+SOURCE = {}  # منبع کندل ۱۵ دقیقه‌ای آخرین دریافت، برای عیب‌یابی
+
+
+def futures_15m(symbol):
+    """کندل ۱۵ دقیقه‌ای؛ اگر یاهو خالی داد، مسیرهای جایگزین امتحان می‌شود"""
+    tries = [(symbol, "5d", "15m"), (symbol, "1mo", "15m"), (symbol, "5d", "5m")]
+    if symbol == "GC=F":
+        tries += [("MGC=F", "5d", "15m"), ("MGC=F", "5d", "5m")]  # میکرو طلا، همان قیمت
+    best = None
+    for sym, period, interval in tries:
+        try:
+            d = yf.Ticker(sym).history(period=period, interval=interval)
+            d = clean(d[OHLC].dropna())
+            if interval == "5m" and len(d):
+                d = d.resample("15min").agg(
+                    {"Open": "first", "High": "max", "Low": "min", "Close": "last"}).dropna()
+            if len(d) < 50:
+                continue
+        except Exception as e:
+            print("candles", sym, interval, type(e).__name__)
+            continue
+        if best is None or d.index[-1] > best.index[-1]:
+            best = d
+            SOURCE["src"] = f"{sym} {period} {interval}"
+        if pd.Timestamp.now(tz=d.index.tz) - d.index[-1] <= pd.Timedelta("45min"):
+            break
+    if best is None:
+        raise RuntimeError("no 15m data")
+    return best
+
+
 def fix_today(h, symbol):
     """کندل روزانه امروز گاهی ناقص است؛ سقف و کف آن از کندل‌های ۱۵ دقیقه‌ای ساخته می‌شود"""
     try:
-        m = clean(yf.Ticker(symbol).history(period="5d", interval="15m").dropna())
+        m = futures_15m(symbol)
         m = m[m.index.date == h.index[-1].date()]
         if len(m):
             last = h.index[-1]
@@ -282,14 +314,15 @@ def signal(state, name, code, s):
     d = spot_candles("15min", 500) if code == "XAUUSD" else None
     spot = d is not None
     if not spot:
-        d = clean(yf.Ticker(s).history(period="5d", interval="15m").dropna())
+        d = futures_15m(s)
     now = pd.Timestamp.now(tz=d.index.tz)
     live = d
     d = d[d.index + pd.Timedelta("15min") <= now]
     ok = len(d) >= 50 and now - d.index[-1] <= pd.Timedelta("60min")
     # برای عیب‌یابی: آخرین کندلی که برای سیگنال دیده شده
     state["signal_check"] = {"candles": len(d), "last": str(d.index[-1]) if len(d) else None,
-                             "status": "ok" if ok else "old_data"}
+                             "status": "ok" if ok else "old_data",
+                             "source": "spot" if spot else SOURCE.get("src")}
     if not ok:
         return
     price = float(d["Close"].iloc[-1])
